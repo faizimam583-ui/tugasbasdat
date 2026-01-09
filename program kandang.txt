@@ -1,0 +1,159 @@
+#include <WiFi.h>
+#include <Firebase_ESP_Client.h>
+#include <DHT.h>
+
+// ------------------- SENSOR -------------------
+#define DHTPIN 4
+#define DHTTYPE DHT11
+DHT dht(DHTPIN, DHTTYPE);
+
+const int mqPin = 34;
+
+// ------------------- BUZZER PWM -------------------
+const int buzzerPin = 33;
+const int buzzerChannel = 0;
+
+// ------------------- WIFI ---------------------
+#define WIFI_SSID "fz"
+#define WIFI_PASS "66666666"
+
+// ------------------- FIREBASE -----------------
+#define API_KEY "AIzaSyCn0YZFDqF9J4YrPAE9xf0ArVn8A874Ods"
+#define DATABASE_URL "https://fazi-a37cd-default-rtdb.asia-southeast1.firebasedatabase.app/"
+
+FirebaseData fbdo;
+FirebaseAuth auth;
+FirebaseConfig config;
+
+bool signupOK = false;
+
+unsigned long lastBeep = 0;
+bool buzState = false;
+
+
+// ====================================================
+// === FUNGSI BARU: COBA SAMBUNG WI-FI + DEBUG DETAIL ===
+// ====================================================
+void connectWiFi() {
+  Serial.println();
+  Serial.println("📡 Mencoba menghubungkan WiFi...");
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+
+  unsigned long startAttempt = millis();
+
+  while (WiFi.status() != WL_CONNECTED) {
+    Serial.print(".");
+
+    // timeout 10 detik
+    if (millis() - startAttempt > 10000) {
+      Serial.println("\n❌ Gagal connect WiFi!");
+
+      Serial.println("Kemungkinan:");
+      Serial.println("- SSID tidak ditemukan");
+      Serial.println("- Router memakai 5 GHz (ESP32 hanya bisa 2.4 GHz)");
+      Serial.println("- Password salah");
+      Serial.println("- Router memakai WPA3 atau MAC Filtering");
+      Serial.println("- DHCP router error");
+
+      return;
+    }
+    delay(300);
+  }
+
+  Serial.println("\n✔ WiFi Terhubung!");
+  Serial.print("IP Address: ");
+  Serial.println(WiFi.localIP());
+
+  // Cek apakah 2.4 GHz
+  if (WiFi.channel() > 14) {
+    Serial.println("⚠ PERINGATAN: Router ini kemungkinan 5 GHz, ESP32 tidak cocok!");
+  }
+}
+
+
+
+void setup() {
+  Serial.begin(115200);
+
+  ledcSetup(buzzerChannel, 2000, 8);
+  ledcAttachPin(buzzerPin, buzzerChannel);
+  ledcWrite(buzzerChannel, 0);
+
+  // === gunakan fungsi baru ===
+  connectWiFi();
+
+  configTime(25200, 0, "pool.ntp.org", "time.nist.gov");
+
+  Serial.println("Menunggu waktu NTP...");
+  time_t now = time(nullptr);
+  while (now < 1700000000) {
+    now = time(nullptr);
+    Serial.print(".");
+    delay(500);
+  }
+  Serial.println("\n✔ Time synced!");
+
+  config.api_key = API_KEY;
+  config.database_url = DATABASE_URL;
+
+  if (Firebase.signUp(&config, &auth, "", "")) {
+    Serial.println("✔ Firebase signUp OK");
+    signupOK = true;
+  } else {
+    Serial.printf("❌ SignUp gagal: %s\n", config.signer.signupError.message.c_str());
+  }
+
+  Firebase.begin(&config, &auth);
+  Firebase.reconnectWiFi(true);
+
+  dht.begin();
+}
+
+
+
+void loop() {
+
+  // Jika WiFi putus → coba koneksi ulang
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("⚠ WiFi Terputus! Mencoba sambung ulang...");
+    connectWiFi();
+  }
+
+  if (!signupOK) {
+    Serial.println("❌ Firebase belum siap");
+    delay(2000);
+    return;
+  }
+
+  if (Firebase.ready()) {
+
+    float h = dht.readHumidity();
+    float t = dht.readTemperature();
+    int raw = analogRead(mqPin);
+
+    float mqScale = ((raw / 4095.0) * 99) + 1;
+
+    // ---------------- BUZZER LOGIC ----------------
+    if (mqScale > 70) {
+      unsigned long now = millis();
+      if (now - lastBeep >= 500) {
+        lastBeep = now;
+        buzState = !buzState;
+        ledcWrite(buzzerChannel, buzState ? 128 : 0);
+      }
+    } else {
+      ledcWrite(buzzerChannel, 0);
+      buzState = false;
+    }
+
+    // ---------------- KIRIM KE FIREBASE ----------------
+    Firebase.RTDB.setFloat(&fbdo, "/sensor/suhu", t);
+    Firebase.RTDB.setFloat(&fbdo, "/sensor/kelembapan", h);
+    Firebase.RTDB.setFloat(&fbdo, "/sensor/udara", mqScale);
+
+    Serial.printf("Upload -> T: %.1f | H: %.1f | MQ: %.1f\n", t, h, mqScale);
+
+  }
+
+  delay(500);
+}

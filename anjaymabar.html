@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>ESP32 IoT Control Panel</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+:root{
+  --bg:#020617;
+  --panel:rgba(15,23,42,.7);
+  --border:rgba(255,255,255,.08);
+  --text:#e5e7eb;
+  --muted:#94a3b8;
+  --green:#22c55e;
+  --blue:#38bdf8;
+  --red:#ef4444;
+}
+
+*{
+  box-sizing:border-box;
+  font-family: Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+
+body{
+  margin:0;
+  min-height:100vh;
+  background:
+    radial-gradient(60% 60% at 20% 0%,#1e293b,transparent),
+    radial-gradient(40% 40% at 80% 20%,#0ea5e9,transparent),
+    linear-gradient(#020617,#020617);
+  color:var(--text);
+}
+
+/* ================= LOGIN ================= */
+#login{
+  height:100vh;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+}
+
+.login-box{
+  width:340px;
+  padding:35px;
+  border-radius:24px;
+  background:var(--panel);
+  backdrop-filter:blur(16px);
+  border:1px solid var(--border);
+  box-shadow:0 30px 60px rgba(0,0,0,.6);
+}
+
+.login-box h3{
+  text-align:center;
+  font-size:24px;
+  margin-bottom:5px;
+}
+
+.login-box p{
+  text-align:center;
+  font-size:14px;
+  color:var(--muted);
+  margin-bottom:25px;
+}
+
+.login-box input{
+  width:100%;
+  padding:14px;
+  margin:10px 0;
+  border-radius:14px;
+  border:1px solid var(--border);
+  background:#020617;
+  color:white;
+  outline:none;
+}
+
+.login-box input:focus{
+  border-color:var(--blue);
+}
+
+.login-box button{
+  width:100%;
+  padding:14px;
+  margin-top:20px;
+  border-radius:16px;
+  border:none;
+  background:linear-gradient(135deg,#22c55e,#16a34a);
+  font-weight:600;
+  color:white;
+  cursor:pointer;
+  transition:.3s;
+}
+
+.login-box button:hover{
+  transform:translateY(-3px);
+  box-shadow:0 15px 30px rgba(34,197,94,.45);
+}
+
+#error{
+  margin-top:12px;
+  text-align:center;
+  color:#f87171;
+  font-size:13px;
+}
+
+/* ================= DASHBOARD ================= */
+#dashboard{
+  display:none;
+  max-width:1280px;
+  margin:auto;
+  padding:30px;
+}
+
+/* HEADER */
+.header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-bottom:35px;
+}
+
+.brand{
+  display:flex;
+  gap:12px;
+  align-items:center;
+}
+
+.logo{
+  width:44px;
+  height:44px;
+  border-radius:14px;
+  background:linear-gradient(135deg,#22c55e,#38bdf8);
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  font-size:22px;
+}
+
+.brand h2{
+  margin:0;
+  font-size:22px;
+}
+
+.brand small{
+  color:var(--muted);
+}
+
+.logout{
+  padding:10px 18px;
+  border-radius:14px;
+  border:none;
+  background:linear-gradient(135deg,#ef4444,#b91c1c);
+  color:white;
+  cursor:pointer;
+  transition:.3s;
+}
+
+.logout:hover{
+  transform:translateY(-2px);
+  box-shadow:0 12px 25px rgba(239,68,68,.45);
+}
+
+/* ================= STATS ================= */
+.cards{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(240px,1fr));
+  gap:24px;
+}
+
+.card{
+  position:relative;
+  background:var(--panel);
+  backdrop-filter:blur(16px);
+  border:1px solid var(--border);
+  border-radius:26px;
+  padding:26px;
+  box-shadow:0 25px 50px rgba(0,0,0,.6);
+  transition:.3s;
+}
+
+.card::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:26px;
+  padding:1px;
+  background:linear-gradient(135deg,transparent,rgba(255,255,255,.15));
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;
+}
+
+.card:hover{
+  transform:translateY(-6px);
+}
+
+.card-header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+
+.card-header span{
+  font-size:14px;
+  color:var(--muted);
+}
+
+.card-header .icon{
+  font-size:28px;
+}
+
+.value{
+  margin-top:18px;
+  font-size:38px;
+  font-weight:700;
+}
+
+.unit{
+  font-size:18px;
+  opacity:.7;
+}
+
+/* ================= CHART ================= */
+.chart-box{
+  margin-top:40px;
+  background:var(--panel);
+  backdrop-filter:blur(16px);
+  border-radius:28px;
+  padding:30px;
+  border:1px solid var(--border);
+  box-shadow:0 30px 60px rgba(0,0,0,.7);
+}
+
+.chart-title{
+  font-size:18px;
+  margin-bottom:20px;
+}
+
+canvas{width:100%!important}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div id="login">
+  <div class="login-box">
+    <h3>IoT Control Panel</h3>
+    <p>ESP32 Real-Time Monitoring</p>
+    <input type="email" id="email" placeholder="Email">
+    <input type="password" id="password" placeholder="Password">
+    <button id="btnLogin">Login / Register</button>
+    <p id="error"></p>
+  </div>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboard">
+  <div class="header">
+    <div class="brand">
+      <div class="logo">📡</div>
+      <div>
+        <h2>ESP32 Dashboard</h2>
+        <small>Live sensor analytics</small>
+      </div>
+    </div>
+    <button class="logout" id="logout">Logout</button>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="card-header">
+        <span>Suhu</span>
+        <div class="icon">🌡️</div>
+      </div>
+      <div class="value"><span id="suhu">--</span><span class="unit"> °C</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span>Kelembapan</span>
+        <div class="icon">💧</div>
+      </div>
+      <div class="value"><span id="hum">--</span><span class="unit"> %</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span>Kualitas Udara</span>
+        <div class="icon">🌫️</div>
+      </div>
+      <div class="value"><span id="air">--</span></div>
+    </div>
+  </div>
+
+  <div class="chart-box">
+    <div class="chart-title">📈 Sensor History (Realtime)</div>
+    <canvas id="chart"></canvas>
+  </div>
+</div>
+
+<!-- JS ASLI – TIDAK DIUBAH -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+import { getFirestore, doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCn0YZFDqF9J4YrPAE9xf0ArVn8A874Ods",
+  authDomain: "fazi-a37cd.firebaseapp.com",
+  databaseURL: "https://fazi-a37cd-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "fazi-a37cd",
+  storageBucket: "fazi-a37cd.firebasestorage.app",
+  messagingSenderId: "699316640958",
+  appId: "1:699316640958:web:8a278c5614d11dde3552ef"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+const fs = getFirestore(app);
+
+btnLogin.onclick = async ()=>{
+  error.innerText="";
+  try{ await signInWithEmailAndPassword(auth,email.value,password.value); }
+  catch{
+    try{ await createUserWithEmailAndPassword(auth,email.value,password.value); }
+    catch(e){ error.innerText=e.message; }
+  }
+};
+
+const chart = new Chart(document.getElementById("chart"),{
+  type:"line",
+  data:{labels:[],datasets:[
+    {label:"Suhu",data:[],borderColor:"red"},
+    {label:"Kelembapan",data:[],borderColor:"cyan"},
+    {label:"Udara",data:[],borderColor:"lime"}
+  ]}
+});
+
+onAuthStateChanged(auth,(user)=>{
+  if(!user){
+    login.style.display="flex";
+    dashboard.style.display="none";
+    return;
+  }
+  login.style.display="none";
+  dashboard.style.display="block";
+
+  setDoc(doc(fs,"users",user.uid),{email:user.email,lastLogin:serverTimestamp()},{merge:true});
+
+  onValue(ref(db,"sensor"),(s)=>{
+    const d=s.val(); if(!d) return;
+    suhu.innerText=d.suhu;
+    hum.innerText=d.kelembapan;
+    air.innerText=d.udara;
+
+    const t=new Date().toLocaleTimeString();
+    chart.data.labels.push(t);
+    chart.data.datasets[0].data.push(d.suhu);
+    chart.data.datasets[1].data.push(d.kelembapan);
+    chart.data.datasets[2].data.push(d.udara);
+    if(chart.data.labels.length>10){
+      chart.data.labels.shift();
+      chart.data.datasets.forEach(ds=>ds.data.shift());
+    }
+    chart.update();
+  });
+});
+
+logout.onclick=()=>signOut(auth);
+</script>
+
+</body>
+</html>
